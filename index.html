@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="ko" class="h-full bg-slate-50">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>학생 지도 및 상담 기록 조회 시스템</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- SheetJS for Excel handling -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Google Fonts Inter & Noto Sans KR -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans KR"', 'sans-serif'],
+                    },
+                    colors: {
+                        navy: {
+                            800: '#1e3a8a',
+                            900: '#1e293b',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @media print {
+            .no-print { display: none !important; }
+            .print-only { display: block !important; }
+            body { background: white !important; }
+            .print-card { border: none !important; shadow: none !important; }
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="h-full text-slate-800 flex flex-col font-sans antialiased">
+
+    <header class="bg-slate-900 text-white shadow-md no-print border-b border-slate-800 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="p-2 bg-blue-600 rounded-lg text-white shadow-sm">
+                    <i data-lucide="graduation-cap" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg leading-tight">학생 지도 및 상담 기록 조회</h1>
+                    <p class="text-xs text-slate-400">엑셀 데이터 통합 관리 시스템</p>
+                </div>
+            </div>
+
+            <!-- Top Actions -->
+            <div class="flex items-center gap-2">
+                <button id="btnSampleData" onclick="loadSampleData()" class="px-3 py-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition shadow-sm flex items-center gap-1.5">
+                    <i data-lucide="sparkles" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">샘플 데이터</span> 로드
+                </button>
+                <button onclick="downloadTemplate()" class="px-3 py-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg transition flex items-center gap-1.5">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">양식</span> 다운로드
+                </button>
+                <button id="btnExportExcel" onclick="exportDataToExcel()" disabled class="px-3 py-1.5 text-xs font-medium bg-slate-800 text-slate-500 border border-slate-700 rounded-lg cursor-not-allowed transition flex items-center gap-1.5">
+                    <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                    <span>엑셀 내보내기</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 flex flex-col gap-6">
+
+        <!-- File Upload Drag and Drop Zone -->
+        <section id="uploadSection" class="no-print bg-white rounded-2xl border-2 border-dashed border-slate-300 hover:border-blue-500 transition-colors duration-200 p-8 text-center relative shadow-sm group">
+            <input type="file" id="fileInput" accept=".xlsx, .xls, .csv" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" onchange="handleFileSelect(event)">
+            <div class="flex flex-col items-center justify-center gap-3">
+                <div class="w-14 h-14 bg-blue-50 text-blue-600 group-hover:bg-blue-100 group-hover:scale-110 transition-all rounded-full flex items-center justify-center">
+                    <i data-lucide="upload-cloud" class="w-7 h-7"></i>
+                </div>
+                <div>
+                    <h2 class="text-base font-semibold text-slate-800">엑셀 파일(.xlsx, .xls)을 여기에 드래그하거나 클릭하여 업로드하세요</h2>
+                    <p class="text-xs text-slate-500 mt-1">학번, 이름, 날짜, 내용, 조치 컬럼을 포함한 파일 지원</p>
+                </div>
+                <div class="mt-2 flex items-center gap-2 text-xs text-slate-400 bg-slate-50 px-3 py-1.5 rounded-full border border-slate-200">
+                    <i data-lucide="info" class="w-3.5 h-3.5 text-slate-500"></i>
+                    <span>이미지속 서식과 일치하는 엑셀 파일을 업로드하시면 자동으로 동기화됩니다.</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Stats Summary Bar (Hidden until loaded) -->
+        <div id="statsBar" class="hidden grid grid-cols-2 sm:grid-cols-4 gap-4 no-print">
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
+                <div class="p-2.5 bg-blue-50 text-blue-600 rounded-lg">
+                    <i data-lucide="users" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <p class="text-xs text-slate-500 font-medium">총 등록 학생</p>
+                    <p id="statTotalStudents" class="text-xl font-bold text-slate-800">0 명</p>
+                </div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
+                <div class="p-2.5 bg-indigo-50 text-indigo-600 rounded-lg">
+                    <i data-lucide="file-text" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <p class="text-xs text-slate-500 font-medium">총 상담/지도 건수</p>
+                    <p id="statTotalRecords" class="text-xl font-bold text-slate-800">0 건</p>
+                </div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
+                <div class="p-2.5 bg-emerald-50 text-emerald-600 rounded-lg">
+                    <i data-lucide="calendar" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <p class="text-xs text-slate-500 font-medium">최근 기록일</p>
+                    <p id="statLatestDate" class="text-sm font-semibold text-slate-800">-</p>
+                </div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs text-slate-500 font-medium">데이터 상태</p>
+                    <p id="statFileName" class="text-xs font-semibold text-emerald-600 truncate max-w-[120px]">로드됨</p>
+                </div>
+                <button onclick="resetData()" title="데이터 초기화" class="p-2 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg transition">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Content Main Grid -->
+        <div id="contentGrid" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            
+            <!-- Left Panel: Search & Student Selection List -->
+            <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col gap-4 no-print">
+                <!-- Search Box -->
+                <div class="relative">
+                    <label for="searchInput" class="block text-xs font-semibold text-slate-600 mb-1.5 flex items-center justify-between">
+                        <span>학생 검색 (학번 또는 이름)</span>
+                        <span id="matchCount" class="text-blue-600 font-normal"></span>
+                    </label>
+                    <div class="relative">
+                        <input type="text" id="searchInput" oninput="handleSearch()" placeholder="예: 10101 또는 김민준..." 
+                            class="w-full pl-9 pr-9 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition">
+                        <i data-lucide="search" class="w-4 h-4 absolute left-3 top-3 text-slate-400"></i>
+                        <button id="btnClearSearch" onclick="clearSearch()" class="hidden absolute right-3 top-3 text-slate-400 hover:text-slate-600">
+                            <i data-lucide="x-circle" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between text-xs text-slate-500 px-1 border-b border-slate-100 pb-2">
+                    <span>학생 목록 (<span id="filteredStudentCount">0</span>명)</span>
+                    <span class="text-slate-400">학번순 정렬</span>
+                </div>
+
+                <!-- Student List Scroll Area -->
+                <div id="studentListContainer" class="max-h-[520px] overflow-y-auto space-y-1.5 pr-1">
+                    <!-- Student items dynamically inserted here -->
+                </div>
+            </div>
+
+            <!-- Right Panel: Detailed Student Record & Actions -->
+            <div class="lg:col-span-8 flex flex-col gap-4">
+                
+                <!-- Detailed Record Container -->
+                <div id="detailContainer" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col min-h-[500px]">
+                    
+                    <!-- Empty State View -->
+                    <div id="emptyView" class="flex-1 flex flex-col items-center justify-center p-12 text-center text-slate-400">
+                        <div class="w-16 h-16 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mb-4">
+                            <i data-lucide="user-check" class="w-8 h-8"></i>
+                        </div>
+                        <h3 class="text-base font-semibold text-slate-700 mb-1">조회할 학생을 선택하세요</h3>
+                        <p class="text-xs text-slate-500 max-w-sm">좌측 목록에서 학생을 선택하거나 학번/이름을 입력하면 해당 학생의 전체 기록을 확인하실 수 있습니다.</p>
+                    </div>
+
+                    <!-- Active Student Detail Card -->
+                    <div id="detailView" class="hidden flex-1 flex flex-col">
+                        
+                        <!-- Student Header Banner -->
+                        <div class="bg-slate-900 text-white p-6 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div class="flex items-center gap-4">
+                                <div class="w-14 h-14 bg-blue-600 rounded-2xl flex items-center justify-center text-xl font-bold shadow-md ring-4 ring-slate-800">
+                                    <span id="detailAvatar">학생</span>
+                                </div>
+                                <div>
+                                    <div class="flex items-center gap-2">
+                                        <h2 id="detailName" class="text-2xl font-bold tracking-tight">홍길동</h2>
+                                        <span id="detailIdBadge" class="bg-blue-500/20 text-blue-300 text-xs px-2.5 py-1 rounded-md border border-blue-400/30 font-mono">10101</span>
+                                    </div>
+                                    <p class="text-xs text-slate-400 mt-1 flex items-center gap-2">
+                                        <span>총 지도/상담: <strong id="detailRecordCount" class="text-white">0</strong>건</span>
+                                        <span>•</span>
+                                        <span>최근 날짜: <strong id="detailLatestDate" class="text-white">-</strong></span>
+                                    </p>
+                                </div>
+                            </div>
+
+                            <!-- Student View Controls -->
+                            <div class="flex items-center gap-2 no-print">
+                                <button onclick="openAddRecordModal()" class="px-3 py-2 text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition shadow-sm flex items-center gap-1.5">
+                                    <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                                    <span>기록 추가</span>
+                                </button>
+                                <button onclick="window.print()" class="px-3 py-2 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg transition flex items-center gap-1.5">
+                                    <i data-lucide="printer" class="w-4 h-4"></i>
+                                    <span>인쇄</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Consultation Records History List -->
+                        <div class="p-6 flex-1 bg-slate-50/50">
+                            <h3 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-4 flex items-center gap-1.5">
+                                <i data-lucide="history" class="w-4 h-4 text-blue-600"></i>
+                                <span>상담 및 지도시행 이력</span>
+                            </h3>
+
+                            <div id="recordsList" class="space-y-4">
+                                <!-- Records items generated here -->
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- Modal: Add New Record -->
+    <div id="addRecordModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full overflow-hidden transform transition-all">
+            <div class="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
+                <h3 class="font-bold text-base flex items-center gap-2">
+                    <i data-lucide="file-plus" class="w-5 h-5 text-blue-400"></i>
+                    <span>새 지도/상담 기록 추가</span>
+                </h3>
+                <button onclick="closeAddRecordModal()" class="text-slate-400 hover:text-white transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            
+            <form id="addRecordForm" onsubmit="handleSaveRecord(event)" class="p-6 space-y-4">
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">학번 *</label>
+                        <input type="text" id="modalStudentId" required class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">이름 *</label>
+                        <input type="text" id="modalStudentName" required class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">날짜 *</label>
+                    <input type="date" id="modalDate" required class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">상담 및 상담 내용 *</label>
+                    <textarea id="modalContent" rows="3" required placeholder="예: 안티그래비티 테스트 참가 목적 및 신체 조건 확인" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">조치 및 후속 사항 *</label>
+                    <textarea id="modalAction" rows="3" required placeholder="예: 안전 장비 착용법 사전 교육 안내 완료" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                </div>
+
+                <div class="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                    <button type="button" onclick="closeAddRecordModal()" class="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition">취소</button>
+                    <button type="submit" class="px-4 py-2 text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition shadow-sm">저장하기</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Notification Toast Container -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2"></div>
+
+    <script>
+        // Data State
+        let rawRecords = []; // Array of all rows: { id, name, date, content, action }
+        let studentMap = new Map(); // id -> { id, name, records: [] }
+        let currentSelectedStudentId = null;
+
+        // Sample Data based directly on user screenshot
+        const SAMPLE_DATA = [
+            { id: "10101", name: "김민준", date: "2026-03-10", content: "안티그래비티 테스트 참가 목적 및 신체 조건 확인", action: "안전 장비 착용법 사전 교육 안내 완료" },
+            { id: "10102", name: "이서연", date: "2026-03-10", content: "고소공포증 유무 및 심리적 안정성 면담", action: "초기 단계에서는 낮은 높이에서만 진행하기로 합의" },
+            { id: "10103", name: "박도윤", date: "2026-03-11", content: "테스트 중 발생할 수 있는 멀미/어지러움 증상 사전 안내", action: "컨디션 불량 시 즉시 중단할 수 있도록 안내" },
+            { id: "10104", name: "최서현", date: "2026-03-11", content: "학부모 동의서 미제출 건 관련 면담", action: "가정통신문 재발송 및 주말 내 제출 확약" },
+            { id: "10105", name: "정예준", date: "2026-03-12", content: "과거 골절 경험 관련 신체적 안전성 확인", action: "주치의 소견서 확인 후 무리 없는 선에서 진행 권고" },
+            { id: "10106", name: "강하윤", date: "2026-03-12", content: "안티그래비티 장비 조작 관심도 면담", action: "테스트 당일 조장 역할 부여 및 안전 요원 보조 지정" },
+            { id: "10107", name: "조준우", date: "2026-03-13", content: "테스트 일정 조정 (학원 시간 겹침 문제)", action: "A조에서 B조로 시간대 변경 배정" },
+            { id: "10108", name: "윤지우", date: "2026-03-13", content: "테스트 참여에 대한 적극성 및 흥미도 상담", action: "실험 기록 및 데이터 분석 담당으로 역할 유도" },
+            { id: "10109", name: "장서진", date: "2026-03-16", content: "체력적인 부담감 호소 관련 면담", action: "테스트 시간 단축 및 충분한 휴식 시간 보장 약속" },
+            // Extra row showing multiple records capability for same student
+            { id: "10101", name: "김민준", date: "2026-03-18", content: "2차 안티그래비티 장비 핏팅 및 하네스 조절 점검", action: "사이즈 M 조정 후 착용감 양호 확인" }
+        ];
+
+        // Initialize icons on load
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            // Default load sample data for interactive preview
+            loadSampleData(false);
+        });
+
+        // Toast notification helper
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            
+            const bgClass = type === 'success' ? 'bg-emerald-800 text-emerald-100 border-emerald-700' :
+                            type === 'error' ? 'bg-rose-800 text-rose-100 border-rose-700' :
+                            'bg-slate-800 text-slate-100 border-slate-700';
+
+            const iconName = type === 'success' ? 'check-circle' : type === 'error' ? 'alert-triangle' : 'info';
+
+            toast.className = `flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-lg text-xs font-medium transition-all duration-300 transform translate-y-2 opacity-0 ${bgClass}`;
+            toast.innerHTML = `<i data-lucide="${iconName}" class="w-4 h-4"></i><span>${message}</span>`;
+            
+            container.appendChild(toast);
+            lucide.createIcons({ props: {}, name: iconName, attrs: { class: "w-4 h-4" } });
+
+            setTimeout(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            }, 10);
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // Load Sample Data function
+        function loadSampleData(showNotification = true) {
+            processRawRecords(SAMPLE_DATA);
+            document.getElementById('statFileName').innerText = "샘플 데이터";
+            if (showNotification) {
+                showToast("샘플 데이터 10건을 성공적으로 불러왔습니다.", "success");
+            }
+        }
+
+        // Handle File Selection (Upload)
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    
+                    // First worksheet
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    
+                    // Convert sheet to JSON
+                    const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+
+                    if (!jsonData || jsonData.length === 0) {
+                        showToast("엑셀 파일에 데이터가 없습니다.", "error");
+                        return;
+                    }
+
+                    // Parse records matching flexible headers
+                    const parsedRecords = [];
+                    jsonData.forEach(row => {
+                        // Normalize keys
+                        const keys = Object.keys(row);
+                        const findVal = (terms) => {
+                            const key = keys.find(k => terms.some(t => String(k).trim().toLowerCase() === t.toLowerCase()));
+                            return key ? String(row[key]).trim() : "";
+                        };
+
+                        const id = findVal(['학번', '학번/ID', 'student_id', 'id']);
+                        const name = findVal(['이름', '성명', '학생명', 'name']);
+                        const date = findVal(['날짜', '일자', '상담일자', 'date']);
+                        const content = findVal(['내용', '상담내용', '면담내용', '지도내용', 'content']);
+                        const action = findVal(['조치', '조치사항', '후속조치', 'action']);
+
+                        if (id || name) {
+                            parsedRecords.push({ id, name, date, content, action });
+                        }
+                    });
+
+                    if (parsedRecords.length === 0) {
+                        showToast("학번, 이름, 날짜, 내용, 조치 열을 찾을 수 없습니다.", "error");
+                        return;
+                    }
+
+                    processRawRecords(parsedRecords);
+                    document.getElementById('statFileName').innerText = file.name;
+                    showToast(`${parsedRecords.length}개의 기록을 성공적으로 로드했습니다.`, "success");
+
+                } catch (err) {
+                    console.error(err);
+                    showToast("엑셀 파일 처리 중 오류가 발생했습니다.", "error");
+                }
+            };
+            reader.readAsArrayBuffer(file);
+            // Reset input so same file re-upload triggers event
+            event.target.value = '';
+        }
+
+        // Process raw array of records into structured Student Map
+        function processRawRecords(records) {
+            rawRecords = records;
+            studentMap.clear();
+
+            records.forEach(rec => {
+                const id = rec.id || "미지정";
+                if (!studentMap.has(id)) {
+                    studentMap.set(id, {
+                        id: id,
+                        name: rec.name || "이름없음",
+                        records: []
+                    });
+                }
+                studentMap.get(id).records.push({
+                    date: rec.date || "-",
+                    content: rec.content || "-",
+                    action: rec.action || "-"
+                });
+            });
+
+            // Update UI
+            updateStatsBar();
+            document.getElementById('statsBar').classList.remove('hidden');
+            document.getElementById('contentGrid').classList.remove('hidden');
+            document.getElementById('btnExportExcel').disabled = false;
+            document.getElementById('btnExportExcel').classList.remove('text-slate-500', 'cursor-not-allowed');
+            document.getElementById('btnExportExcel').classList.add('bg-blue-600', 'hover:bg-blue-500', 'text-white');
+
+            // Render Student Sidebar List
+            renderStudentList();
+
+            // Auto-select first student if available
+            if (studentMap.size > 0) {
+                const firstStudentId = Array.from(studentMap.keys())[0];
+                selectStudent(firstStudentId);
+            } else {
+                showEmptyView();
+            }
+        }
+
+        // Update Statistics
+        function updateStatsBar() {
+            document.getElementById('statTotalStudents').innerText = `${studentMap.size} 명`;
+            document.getElementById('statTotalRecords').innerText = `${rawRecords.length} 건`;
+
+            // Find latest date
+            const dates = rawRecords.map(r => r.date).filter(d => d && d !== "-");
+            if (dates.length > 0) {
+                dates.sort().reverse();
+                document.getElementById('statLatestDate').innerText = dates[0];
+            } else {
+                document.getElementById('statLatestDate').innerText = "-";
+            }
+        }
+
+        // Render Sidebar Student List
+        function renderStudentList(filterText = '') {
+            const listContainer = document.getElementById('studentListContainer');
+            listContainer.innerHTML = '';
+
+            const term = filterText.toLowerCase().trim();
+            const students = Array.from(studentMap.values());
+
+            const filtered = students.filter(s => 
+                s.id.toLowerCase().includes(term) || 
+                s.name.toLowerCase().includes(term)
+            );
+
+            document.getElementById('filteredStudentCount').innerText = filtered.length;
+
+            if (filtered.length === 0) {
+                listContainer.innerHTML = `
+                    <div class="p-8 text-center text-slate-400 text-xs">
+                        검색 결과가 없습니다.
+                    </div>
+                `;
+                return;
+            }
+
+            filtered.forEach(student => {
+                const isSelected = student.id === currentSelectedStudentId;
+                const recCount = student.records.length;
+                const latestDate = student.records[student.records.length - 1]?.date || '-';
+
+                const item = document.createElement('div');
+                item.className = `p-3 rounded-xl cursor-pointer transition flex items-center justify-between border ${
+                    isSelected 
+                    ? 'bg-blue-50/90 border-blue-300 ring-2 ring-blue-500/20 shadow-sm' 
+                    : 'bg-white hover:bg-slate-50 border-slate-200'
+                }`;
+                
+                item.onclick = () => selectStudent(student.id);
+
+                item.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-lg ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'} flex items-center justify-center text-xs font-bold">
+                            ${student.name.substring(0, 1)}
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-bold text-sm text-slate-800">${student.name}</span>
+                                <span class="text-xs font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">${student.id}</span>
+                            </div>
+                            <span class="text-[11px] text-slate-400">최근: ${latestDate}</span>
+                        </div>
+                    </div>
+                    <span class="text-xs font-medium ${isSelected ? 'bg-blue-200 text-blue-800' : 'bg-slate-100 text-slate-600'} px-2 py-0.5 rounded-full">
+                        ${recCount}건
+                    </span>
+                `;
+
+                listContainer.appendChild(item);
+            });
+        }
+
+        // Select Student to display detail
+        function selectStudent(studentId) {
+            currentSelectedStudentId = studentId;
+            const student = studentMap.get(studentId);
+
+            if (!student) {
+                showEmptyView();
+                return;
+            }
+
+            // Re-render sidebar active highlight
+            const currentSearch = document.getElementById('searchInput').value;
+            renderStudentList(currentSearch);
+
+            // Populate detail view
+            document.getElementById('emptyView').classList.add('hidden');
+            document.getElementById('detailView').classList.remove('hidden');
+
+            document.getElementById('detailAvatar').innerText = student.name.substring(0, 1);
+            document.getElementById('detailName').innerText = student.name;
+            document.getElementById('detailIdBadge').innerText = student.id;
+            document.getElementById('detailRecordCount').innerText = student.records.length;
+            
+            const latestDate = student.records[student.records.length - 1]?.date || '-';
+            document.getElementById('detailLatestDate').innerText = latestDate;
+
+            // Render History Timeline Cards
+            const recordsList = document.getElementById('recordsList');
+            recordsList.innerHTML = '';
+
+            student.records.forEach((rec, idx) => {
+                const card = document.createElement('div');
+                card.className = "bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden p-5 space-y-4 hover:border-slate-300 transition";
+
+                card.innerHTML = `
+                    <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="w-6 h-6 bg-slate-900 text-white text-xs font-bold rounded-full flex items-center justify-center">
+                                ${idx + 1}
+                            </span>
+                            <span class="text-xs font-semibold text-slate-500">상담/지도 회차</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-xs font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md">
+                            <i data-lucide="calendar-days" class="w-3.5 h-3.5 text-slate-500"></i>
+                            <span>${rec.date}</span>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <!-- Content -->
+                        <div class="bg-blue-50/50 p-3.5 rounded-lg border border-blue-100/80">
+                            <div class="flex items-center gap-1.5 font-bold text-blue-900 mb-1.5">
+                                <i data-lucide="message-square" class="w-4 h-4 text-blue-600"></i>
+                                <span>지도 및 면담 내용</span>
+                            </div>
+                            <p class="text-slate-700 leading-relaxed whitespace-pre-wrap">${escapeHtml(rec.content)}</p>
+                        </div>
+
+                        <!-- Action -->
+                        <div class="bg-emerald-50/50 p-3.5 rounded-lg border border-emerald-100/80">
+                            <div class="flex items-center gap-1.5 font-bold text-emerald-900 mb-1.5">
+                                <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600"></i>
+                                <span>조치 및 후속 사항</span>
+                            </div>
+                            <p class="text-slate-700 leading-relaxed whitespace-pre-wrap">${escapeHtml(rec.action)}</p>
+                        </div>
+                    </div>
+                `;
+
+                recordsList.appendChild(card);
+            });
+
+            lucide.createIcons();
+        }
+
+        function showEmptyView() {
+            document.getElementById('emptyView').classList.remove('hidden');
+            document.getElementById('detailView').classList.add('hidden');
+            currentSelectedStudentId = null;
+        }
+
+        // Search Handlers
+        function handleSearch() {
+            const query = document.getElementById('searchInput').value;
+            const btnClear = document.getElementById('btnClearSearch');
+            
+            if (query.length > 0) {
+                btnClear.classList.remove('hidden');
+            } else {
+                btnClear.classList.add('hidden');
+            }
+
+            renderStudentList(query);
+
+            // Auto select if exactly 1 result matches
+            const students = Array.from(studentMap.values()).filter(s => 
+                s.id.toLowerCase().includes(query.toLowerCase()) || 
+                s.name.toLowerCase().includes(query.toLowerCase())
+            );
+
+            if (students.length === 1) {
+                selectStudent(students[0].id);
+            }
+        }
+
+        function clearSearch() {
+            document.getElementById('searchInput').value = '';
+            document.getElementById('btnClearSearch').classList.add('hidden');
+            renderStudentList();
+        }
+
+        // Add Record Modal Logic
+        function openAddRecordModal() {
+            const student = studentMap.get(currentSelectedStudentId);
+            
+            if (student) {
+                document.getElementById('modalStudentId').value = student.id;
+                document.getElementById('modalStudentName').value = student.name;
+            } else {
+                document.getElementById('modalStudentId').value = '';
+                document.getElementById('modalStudentName').value = '';
+            }
+
+            // Set today date
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('modalDate').value = today;
+            document.getElementById('modalContent').value = '';
+            document.getElementById('modalAction').value = '';
+
+            document.getElementById('addRecordModal').classList.remove('hidden');
+        }
+
+        function closeAddRecordModal() {
+            document.getElementById('addRecordModal').classList.add('hidden');
+        }
+
+        function handleSaveRecord(e) {
+            e.preventDefault();
+
+            const id = document.getElementById('modalStudentId').value.trim();
+            const name = document.getElementById('modalStudentName').value.trim();
+            const date = document.getElementById('modalDate').value.trim();
+            const content = document.getElementById('modalContent').value.trim();
+            const action = document.getElementById('modalAction').value.trim();
+
+            if (!id || !name || !date || !content || !action) {
+                showToast(" 모든 필수 항목을 입력해주세요.", "error");
+                return;
+            }
+
+            // Append to raw records
+            rawRecords.push({ id, name, date, content, action });
+            processRawRecords(rawRecords);
+            selectStudent(id);
+
+            closeAddRecordModal();
+            showToast(`${name} 학생의 새 지도 기록이 등록되었습니다.`, "success");
+        }
+
+        // Export back to Excel File
+        function exportDataToExcel() {
+            if (rawRecords.length === 0) return;
+
+            const exportData = rawRecords.map(r => ({
+                "학번": r.id,
+                "이름": r.name,
+                "날짜": r.date,
+                "내용": r.content,
+                "조치": r.action
+            }));
+
+            const worksheet = XLSX.utils.json_to_sheet(exportData);
+            
+            // Set Column Widths for readability
+            worksheet['!cols'] = [
+                { wch: 12 }, // 학번
+                { wch: 12 }, // 이름
+                { wch: 14 }, // 날짜
+                { wch: 45 }, // 내용
+                { wch: 45 }  // 조치
+            ];
+
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, "학생지도상담기록");
+
+            const filename = `학생지도상담기록_${new Date().toISOString().split('T')[0]}.xlsx`;
+            XLSX.writeFile(workbook, filename);
+
+            showToast("엑셀 파일이 성공적으로 다운로드되었습니다.", "success");
+        }
+
+        // Download Template File
+        function downloadTemplate() {
+            const templateData = [
+                { "학번": "10101", "이름": "김민준", "날짜": "2026-03-10", "내용": "안티그래비티 테스트 참가 목적 및 신체 조건 확인", "조치": "안전 장비 착용법 사전 교육 안내 완료" },
+                { "학번": "10102", "이름": "이서연", "날짜": "2026-03-10", "내용": "고소공포증 유무 및 심리적 안정성 면담", "조치": "초기 단계에서는 낮은 높이에서만 진행하기로 합의" }
+            ];
+
+            const worksheet = XLSX.utils.json_to_sheet(templateData);
+            worksheet['!cols'] = [
+                { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 45 }, { wch: 45 }
+            ];
+
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, "상담기록양식");
+            XLSX.writeFile(workbook, "학생지도상담기록_양식.xlsx");
+
+            showToast("양식 파일이 다운로드되었습니다.", "info");
+        }
+
+        // Reset Data
+        function resetData() {
+            rawRecords = [];
+            studentMap.clear();
+            currentSelectedStudentId = null;
+
+            document.getElementById('statsBar').classList.add('hidden');
+            document.getElementById('contentGrid').classList.add('hidden');
+            document.getElementById('btnExportExcel').disabled = true;
+            document.getElementById('btnExportExcel').className = "px-3 py-1.5 text-xs font-medium bg-slate-800 text-slate-500 border border-slate-700 rounded-lg cursor-not-allowed transition flex items-center gap-1.5";
+
+            showToast("데이터가 초기화되었습니다.", "info");
+        }
+
+        // Helper to prevent HTML Injection
+        function escapeHtml(str) {
+            if (!str) return '';
+            return str
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+    </script>
+</body>
+</html>
